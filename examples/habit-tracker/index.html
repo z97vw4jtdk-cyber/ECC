@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Habit Tracker</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --card: #1a1d27;
+    --card-hover: #20242f;
+    --text: #e8eaf0;
+    --muted: #8b90a0;
+    --accent: #6c8cff;
+    --done: #3ecf8e;
+    --danger: #ff6b6b;
+    --border: #2a2e3b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 2rem 1rem;
+  }
+  .container { max-width: 720px; margin: 0 auto; }
+  header { text-align: center; margin-bottom: 2rem; }
+  header h1 { font-size: 1.8rem; margin-bottom: 0.25rem; }
+  header p { color: var(--muted); font-size: 0.95rem; }
+
+  form {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+  }
+  form input {
+    flex: 1;
+    padding: 0.75rem 1rem;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-size: 1rem;
+    outline: none;
+  }
+  form input:focus { border-color: var(--accent); }
+  form button {
+    padding: 0.75rem 1.25rem;
+    border-radius: 10px;
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  form button:hover { filter: brightness(1.1); }
+
+  .day-labels {
+    display: grid;
+    grid-template-columns: 1fr repeat(7, 2.4rem) 3.2rem 1.8rem;
+    gap: 0.4rem;
+    align-items: center;
+    padding: 0 0.75rem;
+    margin-bottom: 0.4rem;
+    color: var(--muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .day-labels span { text-align: center; }
+  .day-labels .today-label { color: var(--accent); font-weight: 700; }
+
+  .habit {
+    display: grid;
+    grid-template-columns: 1fr repeat(7, 2.4rem) 3.2rem 1.8rem;
+    gap: 0.4rem;
+    align-items: center;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 0.65rem 0.75rem;
+    margin-bottom: 0.5rem;
+  }
+  .habit:hover { background: var(--card-hover); }
+  .habit-name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .day {
+    width: 2.1rem;
+    height: 2.1rem;
+    margin: 0 auto;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: transparent;
+    font-size: 1rem;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .day:hover { border-color: var(--done); }
+  .day.done {
+    background: var(--done);
+    border-color: var(--done);
+    color: #0f1117;
+  }
+  .day.today { box-shadow: 0 0 0 2px var(--accent); }
+  .streak {
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .streak.hot { color: #ffb347; font-weight: 700; }
+  .delete {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 1.1rem;
+    cursor: pointer;
+    border-radius: 6px;
+    width: 1.8rem;
+    height: 1.8rem;
+  }
+  .delete:hover { color: var(--danger); background: rgba(255, 107, 107, 0.1); }
+
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 3rem 1rem;
+    border: 1px dashed var(--border);
+    border-radius: 12px;
+  }
+
+  @media (max-width: 600px) {
+    .day-labels, .habit {
+      grid-template-columns: 1fr repeat(7, 1.9rem) 2.4rem 1.5rem;
+      gap: 0.2rem;
+    }
+    .day { width: 1.7rem; height: 1.7rem; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>🌱 Habit Tracker</h1>
+    <p>Check off your habits each day and keep the streak alive</p>
+  </header>
+
+  <form id="add-form">
+    <input id="habit-input" type="text" placeholder="Add a new habit, e.g. Read 20 minutes" maxlength="60" autocomplete="off">
+    <button type="submit">Add</button>
+  </form>
+
+  <div class="day-labels" id="day-labels"></div>
+  <div id="habit-list"></div>
+</div>
+
+<script>
+(() => {
+  const STORAGE_KEY = "habit-tracker-data";
+  const DAYS_SHOWN = 7;
+
+  const load = () => {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    } catch {
+      return [];
+    }
+  };
+  const save = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(habits));
+
+  let habits = load();
+
+  const dateKey = (d) => d.toISOString().slice(0, 10);
+
+  const lastNDays = (n) => {
+    const days = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const d = new Date();
+      d.setHours(12, 0, 0, 0);
+      d.setDate(d.getDate() - i);
+      days.push(d);
+    }
+    return days;
+  };
+
+  // Consecutive done-days ending today (or yesterday, so a streak
+  // isn't broken before the day is over).
+  const streakOf = (habit) => {
+    let count = 0;
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    if (!habit.done[dateKey(d)]) d.setDate(d.getDate() - 1);
+    while (habit.done[dateKey(d)]) {
+      count++;
+      d.setDate(d.getDate() - 1);
+    }
+    return count;
+  };
+
+  const renderLabels = () => {
+    const labels = document.getElementById("day-labels");
+    labels.innerHTML = "<span></span>";
+    const todayKey = dateKey(new Date());
+    for (const d of lastNDays(DAYS_SHOWN)) {
+      const span = document.createElement("span");
+      span.textContent = d.toLocaleDateString(undefined, { weekday: "narrow" });
+      if (dateKey(d) === todayKey) span.classList.add("today-label");
+      labels.appendChild(span);
+    }
+    labels.insertAdjacentHTML("beforeend", "<span>Streak</span><span></span>");
+  };
+
+  const render = () => {
+    const list = document.getElementById("habit-list");
+    list.innerHTML = "";
+
+    if (habits.length === 0) {
+      list.innerHTML = '<div class="empty">No habits yet — add one above to get started! 💪</div>';
+      return;
+    }
+
+    const todayKey = dateKey(new Date());
+    for (const habit of habits) {
+      const row = document.createElement("div");
+      row.className = "habit";
+
+      const name = document.createElement("span");
+      name.className = "habit-name";
+      name.textContent = habit.name;
+      name.title = habit.name;
+      row.appendChild(name);
+
+      for (const d of lastNDays(DAYS_SHOWN)) {
+        const key = dateKey(d);
+        const btn = document.createElement("button");
+        btn.className = "day";
+        if (habit.done[key]) {
+          btn.classList.add("done");
+          btn.textContent = "✓";
+        }
+        if (key === todayKey) btn.classList.add("today");
+        btn.setAttribute("aria-label", `${habit.name} on ${key}`);
+        btn.addEventListener("click", () => {
+          if (habit.done[key]) delete habit.done[key];
+          else habit.done[key] = true;
+          save();
+          render();
+        });
+        row.appendChild(btn);
+      }
+
+      const streak = document.createElement("span");
+      const n = streakOf(habit);
+      streak.className = "streak" + (n >= 3 ? " hot" : "");
+      streak.textContent = n > 0 ? `${n}🔥` : "—";
+      row.appendChild(streak);
+
+      const del = document.createElement("button");
+      del.className = "delete";
+      del.textContent = "✕";
+      del.title = "Delete habit";
+      del.addEventListener("click", () => {
+        if (confirm(`Delete "${habit.name}" and its history?`)) {
+          habits = habits.filter((h) => h !== habit);
+          save();
+          render();
+        }
+      });
+      row.appendChild(del);
+
+      list.appendChild(row);
+    }
+  };
+
+  document.getElementById("add-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = document.getElementById("habit-input");
+    const name = input.value.trim();
+    if (!name) return;
+    habits.push({ name, done: {} });
+    input.value = "";
+    save();
+    render();
+  });
+
+  renderLabels();
+  render();
+})();
+</script>
+</body>
+</html>
